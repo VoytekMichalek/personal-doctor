@@ -1,0 +1,10 @@
+<ul class="activity-zone-legend" aria-label="Heart-rate zone totals">
+  {% for zone in zones %}
+  <li class="activity-zone-{{zone.number}}">
+    <span class="activity-zone-name"><i aria-hidden="true"></i> Zone {{zone.number}}</span>
+    <meter min="0" max="1" value="{{zone.share}}" aria-label="Zone {{zone.number}} share of recorded zone time"></meter>
+    <span class="activity-zone-time">{{zone.time}}</span>
+    <span class="activity-zone-share">{{(zone.share * 100)|number(0)}}%</span>
+  </li>
+  {% endfor %}
+</ul>

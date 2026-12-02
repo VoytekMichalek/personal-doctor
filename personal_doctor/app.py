@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, func, select
 
 from . import __version__
+from .activity_history import activity_history, activity_zones
 from .auth import authenticated, login, token_hash
 from .catalog import LABELS
 from .config import load_settings
@@ -185,17 +186,9 @@ def create_app(settings=None, engine=None):
 
     @app.get("/activities")
     def activities(request: Request, page: int = 1):
-        page = min(100000, max(1, page))
         with factory() as s:
-            rows = s.scalars(
-                select(Record)
-                .where(Record.dataset == "activities")
-                .order_by(Record.day.desc(), Record.key.desc())
-                .offset((page - 1) * 30)
-                .limit(31)
-            ).all()
             return render(
-                request, "activities.html", activities=rows[:30], next_page=len(rows) > 30, current=page
+                request, "activities.html", **activity_history(s, settings.today(), request.query_params, page)
             )
 
     @app.get("/activities/{activity_id}")
@@ -206,12 +199,15 @@ def create_app(settings=None, engine=None):
                 raise HTTPException(
                     404, "Activity not imported yet. Return to Activities and refresh after syncing."
                 )
+            detail = s.get(Record, ("activity_details", str(activity_id)))
+            back = request.query_params.get("back", "")
             return render(
                 request,
                 "activity.html",
                 activity=row,
                 has_file=s.get(ActivityFile, str(activity_id)) is not None,
-                detail=s.get(Record, ("activity_details", str(activity_id))),
+                zones=activity_zones(row.payload, detail.payload if detail else None),
+                back=back if back.startswith("/activities?") else "/activities",
             )
 
     @app.get("/activities/{activity_id}/original")

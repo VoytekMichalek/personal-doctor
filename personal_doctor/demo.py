@@ -74,10 +74,20 @@ def seed_demo(factory, settings):
                     "activityType": {"typeKey": kind},
                     "startTimeLocal": f"{key} 06:35:00",
                     "duration": duration + rng.randint(-120, 120),
-                    "distance": distance,
+                    "distance": round(distance * rng.uniform(0.72, 1.35)),
                     "averageHR": 148 if kind == "running" else 127,
                     "calories": rng.randint(320, 620),
                 }
+                if offset % 11:
+                    weights = [rng.randint(1, 8), rng.randint(10, 19), rng.randint(9, 25), rng.randint(2, 13), 1]
+                    if kind == "strength_training":
+                        weights.reverse()
+                    payload.update(
+                        {
+                            f"hrTimeInZone_{i}": round(payload["duration"] * 0.96 * weight / sum(weights))
+                            for i, weight in enumerate(weights, 1)
+                        }
+                    )
                 session.add(Record(dataset="activities", key=str(900000 + offset), day=key, payload=payload))
                 session.add(
                     RawResponse(dataset="activities", request_key=str(900000 + offset), payload=payload)

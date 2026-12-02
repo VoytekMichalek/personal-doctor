@@ -1,5 +1,159 @@
-{% extends 'base.html' %}{% block content %}
-<section class="page-heading"><div><h1>Activities<span class="brand-period">.</span></h1></div></section>
-<article class="panel">{% include '_activity_list.html' %}</article>
-<div class="pagination">{% if current > 1 %}<a class="button secondary" href="?page={{current-1}}">← Previous</a>{% endif %}<span>Page {{current}}</span>{% if next_page %}<a class="button secondary" href="?page={{current+1}}">Next →</a>{% endif %}</div>
+{% extends 'base.html' %}
+{% block title %}Activities · Personal Doctor{% endblock %}
+{% block scripts %}<script src="/static/activities.js" defer></script>{% endblock %}
+{% block content %}
+<header class="page-heading activity-heading" id="activity-charts">
+  <h1>Activities<span class="brand-period">.</span></h1>
+  <p>{{ date_label }} <span class="activity-date-divider">·</span> <span class="activity-sport-label">{{ sports[sport] }}</span></p>
+  <a class="button secondary small" href="#activity-archive">Activity list ↓</a>
+</header>
+
+<div class="panel activity-controls">
+  <div class="activity-range-toolbar">
+    <nav class="range-control activity-ranges" aria-label="Activity date ranges">
+      {% for key, label, url in presets %}
+      <a href="{{url}}" aria-label="{{label}}" {% if key == period %}class="selected" aria-current="true"{% endif %}>
+        <span>{{label}}</span><span class="activity-range-short" aria-hidden="true">{{'All' if key == 'all' else key}}</span>
+      </a>
+      {% endfor %}
+    </nav>
+    {% if previous_period or next_period %}
+    <nav class="activity-range-arrows" aria-label="Move date range">
+      {% if previous_period %}<a class="icon-button" href="{{previous_period}}" aria-label="Previous date range">‹</a>
+      {% else %}<button class="icon-button" type="button" aria-label="Previous date range" disabled>‹</button>{% endif %}
+      {% if next_period %}<a class="icon-button" href="{{next_period}}" aria-label="Next date range">›</a>
+      {% else %}<button class="icon-button" type="button" aria-label="Next date range" disabled>›</button>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  <form method="get" action="/activities" class="activity-filters" aria-label="Filter activities">
+    <input type="hidden" name="period" value="{{period}}">
+    <label class="activity-sport-filter">Sport
+      <select name="sport">
+        <option value="" {% if not sport %}selected{% endif %}>All sports</option>
+        {% if sports|length > 1 %}
+        <optgroup label="Sport groups">
+          {% for key, label in sports.items() if key.startswith('group:') %}
+          <option value="{{key}}" {% if key == sport %}selected{% endif %}>{{label}} (all types)</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Garmin activity types">
+          {% for key, label in sports.items() if key and not key.startswith('group:') %}
+          <option value="{{key}}" {% if key == sport %}selected{% endif %}>{{label}}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+      </select>
+    </label>
+    <label>From <input type="date" name="start" value="{{start}}" min="{{earliest_date}}" max="{{today}}" required></label>
+    <label>Through <input type="date" name="end" value="{{end}}" min="{{earliest_date}}" max="{{today}}" required></label>
+    <label>Group by
+      <select name="bucket">
+        <option value="auto" {% if bucket == 'auto' %}selected{% endif %}>Auto ({{ grouping_label }})</option>
+        {% for key, label in grouping_options.items() %}
+        <option value="{{key}}" {% if key == bucket %}selected{% endif %}>{{label}}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="button" type="submit">Apply</button>
+  </form>
+  {% if error %}<p class="activity-filter-error" role="alert">{{error}}</p>{% endif %}
+</div>
+
+{% if summary.count %}
+<dl class="activity-totals" aria-label="Activity totals for the selected dates and sport">
+  <div><dt>Activities</dt><dd>{{summary.count|number}}</dd></div>
+  <div><dt>Distance</dt><dd class="activity-distance-value">{{summary.distance|number(1)}} <small>km</small></dd></div>
+  <div><dt>Training time</dt><dd class="activity-time-value">{{duration_text(summary.duration)}}</dd></div>
+</dl>
+
+<div class="activity-trends" data-activity-series="{{series|tojson|forceescape}}" data-grouping="{{grouping_label}}">
+  <div class="activity-chart-grid">
+    <section class="panel activity-chart-panel" aria-labelledby="activity-distance-title">
+      <div class="activity-chart-heading">
+        <h2 id="activity-distance-title">Distance over time</h2>
+        <span class="activity-chart-unit activity-distance-value">km per {{grouping_label}}</span>
+      </div>
+      <div class="activity-plot" data-activity-chart="distance">
+        <p class="activity-chart-alternative">See the chart data below.</p>
+      </div>
+    </section>
+    <section class="panel activity-chart-panel" aria-labelledby="activity-time-title">
+      <div class="activity-chart-heading">
+        <h2 id="activity-time-title">Training time</h2>
+        <span class="activity-chart-unit activity-time-value">Time per {{grouping_label}}</span>
+      </div>
+      <div class="activity-plot" data-activity-chart="duration">
+        <p class="activity-chart-alternative">See the chart data below.</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel activity-zone-panel" aria-labelledby="activity-zone-title">
+    <h2 id="activity-zone-title">Heart-rate zones</h2>
+    {% if summary.with_zones %}
+    <p class="activity-zone-coverage">{{summary.with_zones|number}} of {{summary.count|number}} activities have recorded zone time.</p>
+    <div class="activity-zone-grid">
+      <div class="activity-plot activity-zone-plot" data-activity-chart="zones">
+        <p class="activity-chart-alternative">See the chart data below.</p>
+      </div>
+      {% include '_activity_zones.html' %}
+    </div>
+    {% else %}
+    <p class="activity-zone-coverage">Garmin has no recorded time in heart-rate zones for this selection.</p>
+    {% endif %}
+  </section>
+
+  <details class="panel activity-chart-data">
+    <summary>View chart data</summary>
+    {% if missing_dates %}<p>{{missing_dates|number}} undated activities are included in the totals above.</p>{% endif %}
+    <div class="activity-table-container" tabindex="0" aria-label="Activity trend data">
+      <table>
+        <thead>
+          <tr><th scope="col">Dates</th><th scope="col">Activities</th><th scope="col">Distance</th><th scope="col">Training time</th>
+          {% if summary.with_zones %}<th scope="col">Time in zones</th>{% endif %}</tr>
+        </thead>
+        <tbody>
+          {% for point in series %}
+          <tr>
+            <th scope="row"><a href="{{point.url}}">{{point.range}}</a></th>
+            <td>{{point.count|number}}</td>
+            <td>{{point.distance|number(1)}} km</td>
+            <td>{{duration_text(point.duration)}}</td>
+            {% if summary.with_zones %}<td>{{duration_text(point.zones|sum) if point.with_zones else '—'}}</td>{% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</div>
+{% endif %}
+
+<section class="panel activity-archive" id="activity-archive" aria-labelledby="activity-list-title">
+  <div class="activity-chart-heading">
+    <div>
+      <h2 id="activity-list-title">Activity list</h2>
+      {% if activities %}<p>{{date_label}} · {{sports[sport]}}</p>{% endif %}
+    </div>
+    {% if activities %}<a class="inline-link" href="#activity-charts">Back to charts ↑</a>{% endif %}
+  </div>
+  {% if activities %}<p class="activity-list-count">{{row_start|number}}–{{row_end|number}} of {{summary.count|number}}</p>{% endif %}
+  {% if activities %}
+  {% include '_activity_list.html' %}
+  {% else %}
+  <p class="empty">
+    No activities match these filters.
+    {% if period != 'all' or sport %}<a href="/activities#activity-archive">Show all activities</a>
+    {% else %}<a href="/sync">Check Garmin sync</a>{% endif %}
+  </p>
+  {% endif %}
+  {% if pages > 1 %}
+  <nav class="pagination" aria-label="Activity pages">
+    {% if previous_page %}<a class="button secondary small" href="{{previous_page}}">← Previous</a>{% endif %}
+    <span>Page {{page_number}} of {{pages}}</span>
+    {% if next_page %}<a class="button secondary small" href="{{next_page}}">Next →</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
 {% endblock %}
